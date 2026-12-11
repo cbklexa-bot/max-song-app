@@ -50,7 +50,7 @@ function getMaxApiHttpsAgent() {
 const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
 const PIAPI_KEY = process.env.PIAPI_KEY || '';
 const SONG_PRICE = 200;
-const AUDIO_PROXY_HOSTS = new Set(['s.bmnmny.cn', 'cn.m4a.bmnmny.cn', 'cn2.m4a.bmnmny.cn', 'cn3.m4a.bmnmny.cn']);
+const AUDIO_PROXY_HOSTS = new Set(['s.bmnmny.cn', 'cn.m4a.bmnmny.cn', 'cn2.m4a.bmnmny.cn', 'cn3.m4a.bmnmny.cn', 'cn5.m4a.bmnmny.cn', 'cn6.m4a.bmnmny.cn']);
 const AUDIO_STORAGE_BUCKET = 'songs';
 const AUDIO_ACCESS_TTL_SECONDS = 24 * 60 * 60;
 const AUDIO_ACCESS_SECRET = MAX_BOT_TOKEN || SUPABASE_KEY;
@@ -473,7 +473,7 @@ async function migrateLegacySongsOnStartup() {
       select:
         'id,user_id,status,audio_url,audio_url_2,selected_variant,storage_path,storage_path_2,storage_path_selected',
       order: 'id.asc',
-      limit: 100
+      limit: 500
     });
 
     console.log(
