@@ -50,7 +50,9 @@ function getMaxApiHttpsAgent() {
 const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
 const PIAPI_KEY = process.env.PIAPI_KEY || '';
 const SONG_PRICE = 200;
-const AUDIO_PROXY_HOSTS = new Set(['s.bmnmny.cn', 'cn.m4a.bmnmny.cn', 'cn2.m4a.bmnmny.cn', 'cn3.m4a.bmnmny.cn', 'cn5.m4a.bmnmny.cn', 'cn6.m4a.bmnmny.cn']);
+const AUDIO_PROXY_HOSTS = new Set(['s.bmnmny.cn', 'cn.m4a.bmnmny.cn', 'cn2.m4a.bmnmny.cn', 'cn3.m4a.bmnmny.cn', 'cn4.m4a.bmnmny.cn', 'cn5.m4a.bmnmny.cn', 'cn6.m4a.bmnmny.cn']);
+// Retry storage only for orders created after the new-storage release; leave older history untouched.
+const SONG_STORAGE_RETRY_RELEASE_AT = Date.parse('2026-12-11T07:08:06.000Z');
 const AUDIO_STORAGE_BUCKET = 'songs';
 const AUDIO_ACCESS_TTL_SECONDS = 24 * 60 * 60;
 const AUDIO_ACCESS_SECRET = MAX_BOT_TOKEN || SUPABASE_KEY;
@@ -826,6 +828,66 @@ app.get('/api/orders', async (req, res) => {
     });
 
     for (const order of orders) {
+      const orderCreatedAt = Date.parse(order.created_at || '');
+      const shouldRetryNewPreviewStorage =
+        order.status === 'preview' &&
+        Number.isFinite(orderCreatedAt) &&
+        orderCreatedAt >= SONG_STORAGE_RETRY_RELEASE_AT &&
+        (
+          (order.audio_url && !order.storage_path) ||
+          (order.audio_url_2 && !order.storage_path_2)
+        );
+
+      // Retry only fresh orders with missing stored audio. Older orders are deliberately untouched.
+      if (shouldRetryNewPreviewStorage) {
+        const retryPatch = {};
+
+        for (const [variant, urlField, pathField] of [
+          [1, 'audio_url', 'storage_path'],
+          [2, 'audio_url_2', 'storage_path_2']
+        ]) {
+          if (order[pathField] || !order[urlField]) continue;
+
+          try {
+            retryPatch[pathField] = await saveExternalAudioToStorage(
+              order.id,
+              variant,
+              order[urlField]
+            );
+          } catch (storageError) {
+            console.error(
+              '[SONG STORAGE RETRY]',
+              'order=' + String(order.id),
+              'variant=' + String(variant),
+              storageError.response?.status || '',
+              storageError.message
+            );
+          }
+        }
+
+        const bothVariantsStored = Boolean(
+          (retryPatch.storage_path || order.storage_path) &&
+          (retryPatch.storage_path_2 || order.storage_path_2)
+        );
+
+        retryPatch.status = bothVariantsStored ? 'preview' : 'processing';
+        if (bothVariantsStored) {
+          retryPatch.storage_saved_at = new Date().toISOString();
+        }
+
+        const retriedRows = await supabasePatch(
+          'orders',
+          {
+            id: 'eq.' + String(order.id),
+            user_id: 'eq.' + String(user.max_id)
+          },
+          retryPatch
+        );
+
+        if (retriedRows[0]) Object.assign(order, retriedRows[0]);
+        continue;
+      }
+
       if (order.status !== 'processing' || !order.task_id) continue;
 
       try {
@@ -840,7 +902,7 @@ app.get('/api/orders', async (req, res) => {
           const song1 = songs[0] || {};
           const song2 = songs[1] || {};
           const patch = {
-            status: songs.length > 0 ? 'preview' : 'processing'
+            status: 'processing'
           };
 
           if (song1.audioUrl) {
@@ -890,6 +952,13 @@ app.get('/api/orders', async (req, res) => {
           }
 
           if (song2.title) patch.title_2 = song2.title;
+
+          // A two-variant preview is ready only after both audio files are safely stored.
+          patch.status =
+            (patch.storage_path || order.storage_path) &&
+            (patch.storage_path_2 || order.storage_path_2)
+              ? 'preview'
+              : 'processing';
 
           if (patch.storage_path || patch.storage_path_2) {
             patch.storage_saved_at = new Date().toISOString();
