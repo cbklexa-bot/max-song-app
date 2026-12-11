@@ -1494,13 +1494,7 @@ app.listen(PORT, () => {
   console.log('MAX Song App server started on port ' + PORT);
   console.log('Config:', checkConfig());
 
-  // Миграция старых песен запускается после старта и не блокирует приложение.
-  setTimeout(() => {
-    migrateLegacySongsOnStartup().catch((error) => {
-      console.error(
-        '[SONG STORAGE] unhandled migration error:',
-        error
-      );
-    });
-  }, 8000);
+  // Не запускаем массовую миграцию старой истории: новые файлы
+  // сохраняются при получении генерации и перед оплатой выбранного варианта.
+  console.log('[SONG STORAGE] legacy history migration disabled');
 });
