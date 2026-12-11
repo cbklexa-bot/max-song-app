@@ -8,7 +8,7 @@ const originalListen = express.application.listen;
 
 const CACHE_ROOT = fs.existsSync('/data') ? '/data' : '/tmp';
 const CACHE_DIR = path.join(CACHE_ROOT, 'max-song-audio-cache');
-const AUDIO_HOSTS = new Set(['s.bmnmny.cn', 'cn.m4a.bmnmny.cn', 'cn2.m4a.bmnmny.cn', 'cn3.m4a.bmnmny.cn']);
+const AUDIO_HOSTS = new Set(['s.bmnmny.cn', 'cn.m4a.bmnmny.cn', 'cn2.m4a.bmnmny.cn', 'cn3.m4a.bmnmny.cn', 'cn5.m4a.bmnmny.cn', 'cn6.m4a.bmnmny.cn']);
 const inflight = new Map();
 const FINAL_ROUTES_INSTALLED = Symbol('maxAudioFinalRoutesInstalled');
 
