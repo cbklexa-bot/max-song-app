@@ -135,6 +135,7 @@ async function processReturn(req) {
 }
 
 let reconciliationRunning = false;
+let reconciliationCursor = '';
 
 async function reconcilePayment(payment) {
   const invoiceId = String(payment?.idempotence_key || '')
@@ -227,19 +228,53 @@ async function reconcileAllPendingPayments(limit = 20) {
   reconciliationRunning = true;
 
   try {
+    // Read the pending queue and walk it in rotating batches. This prevents
+    // old unpaid invoices at the head of the queue from starving later ones.
     const payments = await dbGet('payments', {
       purpose:'eq.balance_topup',
       status:'eq.pending',
       idempotence_key:'like.robokassa:*',
       select:'*',
-      order:'created_at.desc',
-      limit
+      order:'idempotence_key.desc',
+      limit:500
     });
 
-    for (let i = 0; i < payments.length; i += 4) {
-      const batch = payments.slice(i, i + 4);
-      await Promise.all(batch.map(reconcilePayment));
+    if (!payments.length) {
+      reconciliationCursor = '';
+      return;
     }
+
+    let startIndex = 0;
+    if (reconciliationCursor) {
+      const nextIndex = payments.findIndex(
+        (item) => String(item.idempotence_key) < reconciliationCursor
+      );
+      startIndex = nextIndex >= 0 ? nextIndex : 0;
+    }
+
+    const selected = payments.slice(startIndex, startIndex + limit);
+    if (selected.length < limit) {
+      selected.push(...payments.slice(0, limit - selected.length));
+    }
+
+    console.log('[ROBOKASSA RECONCILE ALL] checking batch', {
+      count:selected.length,
+      first:selected[0]?.idempotence_key || null,
+      last:selected[selected.length - 1]?.idempotence_key || null
+    });
+
+    const results = [];
+    for (let i = 0; i < selected.length; i += 4) {
+      const batch = selected.slice(i, i + 4);
+      results.push(...await Promise.all(batch.map(reconcilePayment)));
+    }
+
+    reconciliationCursor = String(selected[selected.length - 1]?.idempotence_key || '');
+    console.log('[ROBOKASSA RECONCILE ALL] batch complete', {
+      checked:results.length,
+      succeeded:results.filter((item) => item.status === 'succeeded').length,
+      providerErrors:results.filter((item) => item.status === 'provider_error' || item.status === 'error').length
+    });
   } catch (error) {
     console.error('[ROBOKASSA RECONCILE ALL]', error.response?.data || error.message);
   } finally {
@@ -369,16 +404,17 @@ function install(app) {
       return res.status(500).json({ ok:false, error:'Unable to reconcile payments' });
     }
   });
+
+  // Recheck pending invoices shortly after startup, then rotate through them
+  // in small batches so successful payments are credited even if ResultURL
+  // delivery was missed. The RPC is idempotent and only credits pending rows.
+  const firstReconcile = setTimeout(() => reconcileAllPendingPayments(20), 5000);
+  if (typeof firstReconcile.unref === 'function') firstReconcile.unref();
+
+  const recurringReconcile = setInterval(() => reconcileAllPendingPayments(20), 60000);
+  if (typeof recurringReconcile.unref === 'function') recurringReconcile.unref();
 }
 
-const listen = express.application.listen;
-express.application.listen = function (...args) {
-  try {
-    install(this);
-  } catch (error) {
-    console.error('[ROBOKASSA PAYMENT INSTALL]', error.message);
-  }
-  return listen.apply(this, args);
-};
+module.exports = install;
 
-console.log('[ROBOKASSA PAYMENT] module loaded: plans 200/400/800; global pending-payment polling disabled');
+console.log('[ROBOKASSA PAYMENT] module loaded: plans 200/400/800; routes are installed by server.js before the SPA fallback.');
