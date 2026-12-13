@@ -252,9 +252,11 @@ async function reconcileAllPendingPayments(limit = 20) {
       startIndex = nextIndex >= 0 ? nextIndex : 0;
     }
 
-    const selected = payments.slice(startIndex, startIndex + limit);
-    if (selected.length < limit) {
-      selected.push(...payments.slice(0, limit - selected.length));
+    const batchSize = Math.min(limit, payments.length);
+    const selected = payments.slice(startIndex, startIndex + batchSize);
+    if (selected.length < batchSize) {
+      const remaining = batchSize - selected.length;
+      selected.push(...payments.slice(0, Math.min(startIndex, remaining)));
     }
 
     console.log('[ROBOKASSA RECONCILE ALL] checking batch', {
