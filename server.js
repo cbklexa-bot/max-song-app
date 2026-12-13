@@ -1,4 +1,5 @@
 const express = require('express');
+const installRobokassaPayments = require('./robokassa-sbp-op');
 const axios = require('axios');
 const crypto = require('crypto');
 const path = require('path');
@@ -19,6 +20,9 @@ app.use(cors({
 }));
 
 app.use(express.json({ limit: '1mb' }));
+
+// Register payment API routes before the SPA catch-all (app.get('*')).
+installRobokassaPayments(app);
 
 app.use((req, res, next) => {
   console.log(
