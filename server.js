@@ -21,9 +21,6 @@ app.use(cors({
 
 app.use(express.json({ limit: '1mb' }));
 
-// Register payment API routes before the SPA catch-all (app.get('*')).
-installRobokassaPayments(app);
-
 app.use((req, res, next) => {
   console.log(
     '[REQUEST]',
@@ -35,6 +32,9 @@ app.use((req, res, next) => {
   );
   next();
 });
+
+// Register payment API routes after request logging, but before the SPA catch-all.
+installRobokassaPayments(app);
 
 const PORT = process.env.PORT || 10000;
 const MAX_BOT_TOKEN = process.env.MAX_BOT_TOKEN || '';
